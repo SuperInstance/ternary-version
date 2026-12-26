@@ -1,8 +1,9 @@
 [package]
 name = "ternary-version"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 description = "Version vectors with ternary comparison for distributed GPU state. {+1=newer, 0=concurrent, -1=older}. Conflict detection, merge, dominance."
-license = "Apache-2.0"
+license = "MIT"
+exclude = ["AGENT.md", "AGENTS.md", "CLAUDE.md", "memory/", ".gcconfig", "target/"]
 repository = "https://github.com/SuperInstance/ternary-version"
 documentation = "https://docs.rs/ternary-version"
