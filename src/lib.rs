@@ -5,7 +5,11 @@
 use std::collections::HashMap;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum VersionOrder { Newer = 1, Concurrent = 0, Older = -1 }
+pub enum VersionOrder {
+    Newer = 1,
+    Concurrent = 0,
+    Older = -1,
+}
 
 #[derive(Debug, Clone)]
 pub struct VersionVector {
@@ -13,7 +17,11 @@ pub struct VersionVector {
 }
 
 impl VersionVector {
-    pub fn new() -> Self { Self { entries: HashMap::new() } }
+    pub fn new() -> Self {
+        Self {
+            entries: HashMap::new(),
+        }
+    }
 
     pub fn increment(&mut self, node: &str) -> u64 {
         let v = self.entries.entry(node.into()).or_insert(0);
@@ -21,7 +29,9 @@ impl VersionVector {
         *v
     }
 
-    pub fn get(&self, node: &str) -> u64 { self.entries.get(node).copied().unwrap_or(0) }
+    pub fn get(&self, node: &str) -> u64 {
+        self.entries.get(node).copied().unwrap_or(0)
+    }
 
     pub fn set(&mut self, node: &str, version: u64) {
         self.entries.insert(node.into(), version);
@@ -38,13 +48,21 @@ impl VersionVector {
         for key in &all_keys {
             let a = self.entries.get(*key).copied().unwrap_or(0);
             let b = other.entries.get(*key).copied().unwrap_or(0);
-            if a > b { self_greater = true; }
-            if b > a { other_greater = true; }
+            if a > b {
+                self_greater = true;
+            }
+            if b > a {
+                other_greater = true;
+            }
         }
 
-        if self_greater && !other_greater { VersionOrder::Newer }
-        else if other_greater && !self_greater { VersionOrder::Older }
-        else { VersionOrder::Concurrent }
+        if self_greater && !other_greater {
+            VersionOrder::Newer
+        } else if other_greater && !self_greater {
+            VersionOrder::Older
+        } else {
+            VersionOrder::Concurrent
+        }
     }
 
     /// Merge: take component-wise max.
@@ -55,11 +73,19 @@ impl VersionVector {
         }
     }
 
-    pub fn is_empty(&self) -> bool { self.entries.is_empty() }
-    pub fn node_count(&self) -> usize { self.entries.len() }
+    pub fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
+    pub fn node_count(&self) -> usize {
+        self.entries.len()
+    }
 }
 
-impl Default for VersionVector { fn default() -> Self { Self::new() } }
+impl Default for VersionVector {
+    fn default() -> Self {
+        Self::new()
+    }
+}
 
 pub struct ConflictResolver {
     resolver_id: String,
@@ -69,7 +95,11 @@ pub struct ConflictResolver {
 
 impl ConflictResolver {
     pub fn new(id: &str) -> Self {
-        Self { resolver_id: id.into(), clock: VersionVector::new(), resolved: 0 }
+        Self {
+            resolver_id: id.into(),
+            clock: VersionVector::new(),
+            resolved: 0,
+        }
     }
 
     /// Resolve conflict between two versions. Returns merged vector.
@@ -82,7 +112,9 @@ impl ConflictResolver {
         merged
     }
 
-    pub fn resolved_count(&self) -> u64 { self.resolved }
+    pub fn resolved_count(&self) -> u64 {
+        self.resolved
+    }
 }
 
 #[cfg(test)]
