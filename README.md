@@ -2,7 +2,7 @@
 
 Version vectors with ternary comparison. Know whether your state is newer, older, or in conflict—instantly.
 
-Distributed systems need to compare state across nodes. With version vectors, the answer is always one of three things: **I'm newer** (+1), **you're newer** (-1), or **we're concurrent** (0). That ternary comparison isn't just convenient—it's the mathematically complete classification. Two version vectors can relate in exactly three ways.
+Distributed systems need to compare state across nodes. With version vectors, the answer is **I'm newer** (+1), **you're newer** (-1), or **we're concurrent** (0), plus one quiet case: **we're the same**. Two version vectors can relate in exactly those four ways.
 
 This crate gives you version vectors, ternary comparison, merge (component-wise max), and a `ConflictResolver` that tracks merge history. All in ~170 lines with no dependencies beyond `HashMap`.
 
@@ -10,19 +10,20 @@ This crate gives you version vectors, ternary comparison, merge (component-wise 
 
 Every distributed GPU node needs to know if its state is current. Timestamps don't work (clock skew). Vector clocks work but give you more information than you need. Version vectors are the minimal abstraction: per-node counters that you compare and merge.
 
-The ternary insight is that `compare()` returns a `VersionOrder` enum: `Newer`, `Older`, or `Concurrent`. This maps directly to {-1, 0, +1} and directly to the action you should take:
+The ternary insight is that `compare()` returns a `VersionOrder` enum: `Newer`, `Older`, `Concurrent`, or `Equal`. The first three map to {+1, -1, 0}, and every one maps to the action you should take:
 
 | Comparison | Value | Action |
 |------------|-------|--------|
 | `Newer` | +1 | Your state wins, push it |
 | `Older` | -1 | Their state wins, pull it |
 | `Concurrent` | 0 | Conflict—merge required |
+| `Equal` | (none) | In sync, do nothing |
 
 ## The key insight
 
-Version vectors give you *causality*, not just ordering. When `A.compare(&B)` returns `Newer`, it means A causally precedes B—A's updates are a subset of B's. When it returns `Concurrent`, it means neither causally precedes the other. Both have updates the other doesn't have. You *must* merge.
+Version vectors give you *causality*, not just ordering. When `A.compare(&B)` returns `Newer`, it means B causally precedes A—B's updates are a subset of A's. When it returns `Concurrent`, it means neither causally precedes the other. Both have updates the other doesn't have. You *must* merge.
 
-This is why the ternary comparison is complete: there is no fourth possibility. Either A dominates, B dominates, or they're concurrent. The code reflects the math.
+There is no fifth possibility. Either they match, A dominates, B dominates, or they're concurrent. The code reflects the math.
 
 ## Quick start
 
@@ -54,7 +55,10 @@ assert_eq!(node_a.compare(&node_b), VersionOrder::Older);
 ### VersionVector
 
 ```rust
+use ternary_version::*;
+
 let mut vv = VersionVector::new();
+let other = VersionVector::new();
 
 // Per-node counter operations
 vv.increment("node-1");                    // increment and return new value
@@ -62,7 +66,7 @@ vv.set("node-2", 5);                       // set explicit version
 vv.get("node-1");                          // → u64 (0 if absent)
 
 // Ternary comparison
-vv.compare(&other);   // → VersionOrder::Newer | Older | Concurrent
+vv.compare(&other);   // → VersionOrder::Newer | Older | Concurrent | Equal
 
 // Merge (component-wise max, modifies self)
 vv.merge(&other);
@@ -74,11 +78,12 @@ vv.node_count();
 
 ### VersionOrder
 
-```rust
+```text
 pub enum VersionOrder {
     Newer = 1,       // self dominates other
     Concurrent = 0,  // neither dominates
     Older = -1,      // other dominates self
+    Equal = 2,       // same counters
 }
 ```
 
@@ -87,7 +92,10 @@ pub enum VersionOrder {
 A higher-level abstraction that tracks merge history:
 
 ```rust
+use ternary_version::*;
+
 let mut resolver = ConflictResolver::new("merge-node");
+let (version_a, version_b) = (VersionVector::new(), VersionVector::new());
 
 let merged = resolver.resolve(&version_a, &version_b);
 // Merges A and B, then increments the resolver's own counter
@@ -104,9 +112,9 @@ The algorithm is straightforward:
 2. For each node, compare counters: `a > b` sets `self_greater`, `b > a` sets `other_greater`
 3. If only one side has greater values → that side wins
 4. If both sides have some greater values → concurrent
-5. If all equal → concurrent (equal versions are treated as concurrent, which is semantically correct—no one dominates)
+5. If all equal → `Equal`
 
-```
+```text
 A: {x:2, y:1}  vs  B: {x:1}
   x: A > B → self_greater
   y: A > 0 → self_greater
@@ -145,6 +153,7 @@ impl GpuNode {
 
     fn sync_with(&mut self, other: &GpuNode) -> SyncResult {
         match self.state_version.compare(&other.state_version) {
+            VersionOrder::Equal => SyncResult::InSync,
             VersionOrder::Newer => SyncResult::Push,
             VersionOrder::Older => {
                 self.state_version.merge(&other.state_version);
@@ -159,7 +168,7 @@ impl GpuNode {
     }
 }
 
-enum SyncResult { Push, Pull, Merge }
+enum SyncResult { Push, Pull, Merge, InSync }
 
 // Two nodes train independently, then sync
 let mut node_0 = GpuNode::new("gpu-0");
@@ -176,8 +185,8 @@ assert!(matches!(result, SyncResult::Merge));
 
 ## Architecture
 
-```
-VersionVector ──compare──→ VersionOrder {Newer, Older, Concurrent}
+```text
+VersionVector ──compare──→ VersionOrder {Newer, Older, Concurrent, Equal}
       │                         │
       └──merge──→ merged VersionVector
                        │
@@ -199,23 +208,20 @@ The `VersionVector` is a `HashMap<String, u64>` under the hood. Comparison is O(
 - **Partial merge semantics**: Current merge takes component-wise max. Some applications need CRDT-style merge (OR-Set, LWW-Register) layered on top.
 - **Byzantine comparison**: What if a node lies about its version? Signed version vectors with merkle proofs would help.
 
-## Stats
-
-| Metric | Value |
-|--------|-------|
-| Tests | 8 |
-| Lines of code | 166 |
-| Public API surface | 14 items |
-| License | Apache-2.0 |
-| Unsafe | 0 |
-
-## Installation
+## Install
 
 ```toml
 [dependencies]
-ternary-version = "0.1.0"
+ternary-version = "0.2"
 ```
+
+The current release number is listed on crates.io (see crates.io).
+
+## Version history
+
+- **0.2.0** (see crates.io): Identical vectors now compare as `Equal` (they used to look like a conflict).
+- **0.1.0** (see crates.io): first release.
 
 ## License
 
-Apache-2.0
+MIT
